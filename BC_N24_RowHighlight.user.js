@@ -9,7 +9,7 @@
 // @match        https://nav24.atlassian.net/wiki/admin/guests
 // @match        https://admin.atlassian.com/o/093c4d98-9ef4-4ee0-a422-2f94a77b115f/users
 // @run-at       document-end
-// @version      1.5.7
+// @version      1.5.8
 // @downloadURL  https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @updateURL    https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @chatgptURL   https://chatgpt.com/share/6aa50138-faa8-83eb-8104-e1efb7d80301
@@ -1280,9 +1280,29 @@
     return `${ADO_OUTLOOK_COMPOSE_URL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
 
+  function getAdoBudgetAmount() {
+    const input = document.getElementById("__bolt-Budget-amount-input");
+    const value = input ? String(input.value || "").trim() : "";
+    if (!value) return "XXX";
+
+    const normalized = value.includes(",")
+      ? value.replace(/[\s\u00a0\u202f]/g, "").replace(/\./g, "").replace(",", ".")
+      : value.replace(/[\s\u00a0\u202f]/g, "");
+    const amount = Number(normalized);
+    if (!Number.isFinite(amount)) return "XXX";
+
+    const parts = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 }).formatToParts(amount);
+    const integer = parts.filter(part => part.type === "integer").map(part => part.value).join("");
+    const fraction = parts.find(part => part.type === "fraction")?.value;
+    const sign = parts.find(part => part.type === "minusSign")?.value || "";
+    const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    return `${sign}${groupedInteger}${fraction ? `,${fraction}` : ""}`;
+  }
+
   function makeEstimateEmail(workItem) {
     const title = getAdoWorkItemTitle() || `Work item ${workItem.id}`;
     const confluenceUrl = getAdoConfluenceUrl();
+    const budgetAmount = getAdoBudgetAmount();
     const subject = `Wycena do akceptacji: ${title} #${workItem.id}`;
     const body = [
       "Dzień dobry,",
@@ -1296,7 +1316,7 @@
       "- Kryteria akceptacji",
       "- Scenariusze testowe",
       "",
-      "Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę XXX PLN.",
+      `Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę ${budgetAmount} PLN.`,
       "Po Państwa akceptacji przystąpimy do realizacji.",
       "",
       title,
@@ -1316,7 +1336,7 @@
       "<p>przesyłam link do Confluence z opisem modyfikacji do akceptacji.</p>",
       "<p>Opis modyfikacji zawiera:</p>",
       "<ul><li>Wymaganie / cel biznesowy</li><li>Projekt funkcjonalny</li><li>Kryteria akceptacji</li><li>Scenariusze testowe</li></ul>",
-      "<p>Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę <b>XXX PLN</b>.<br>Po Państwa akceptacji przystąpimy do realizacji.</p>",
+      `<p>Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę <b>${budgetAmount} PLN</b>.<br>Po Państwa akceptacji przystąpimy do realizacji.</p>`,
       `<p><a href="${escapeHtml(workItem.url)}">${escapeHtml(title)}</a>`,
       ...(confluenceUrl ? [`<br><a href="${escapeHtml(confluenceUrl)}">${escapeHtml(confluenceUrl)}</a>`] : []),
       "</p>"

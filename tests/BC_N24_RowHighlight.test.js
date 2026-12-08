@@ -183,6 +183,7 @@ function makeHarness({
     "Ilość"
   ],
   postingField = null,
+  budgetAmount = null,
   discussionEditor = null,
   adoElements = []
 } = {}) {
@@ -197,6 +198,7 @@ function makeHarness({
   });
   const allRoots = [body, head, ...dialogs.map(item => item.dialog), ...headerElements];
   if (postingField) allRoots.push(postingField);
+  if (budgetAmount) allRoots.push(budgetAmount);
   if (discussionEditor) allRoots.push(discussionEditor);
 
   const document = {
@@ -420,6 +422,9 @@ test("Azure DevOps quick actions are limited to exact supported domains", () => 
 });
 
 test("ADO actions generate the requested estimate, planning, and encoded Business Central links", async () => {
+  const budgetAmount = new Element("input");
+  budgetAmount.id = "__bolt-Budget-amount-input";
+  budgetAmount.value = "9800";
   const discussionEditor = new Element("div");
   discussionEditor.setAttribute("aria-label", "Discussion");
   discussionEditor.setAttribute("contenteditable", "true");
@@ -428,6 +433,7 @@ test("ADO actions generate the requested estimate, planning, and encoded Busines
     pathname: "/org/N24%20Cooperation/_workitems/edit/123",
     search: "?view=details",
     title: "123: N24 Meeting 123 Planning meeting - Azure DevOps",
+    budgetAmount,
     discussionEditor
   });
   const provider = new Element("div", JSON.stringify({
@@ -483,11 +489,13 @@ test("ADO actions generate the requested estimate, planning, and encoded Busines
   assert.match(estimateUrl.search, /subject=Wycena%20do%20akceptacji/);
   assert.match(estimateUrl.search, /body=Dzie%C5%84%20dobry%2C%0A%0A/);
   assert.equal(estimateUrl.searchParams.get("subject"), "Wycena do akceptacji: N24 Meeting 123 Planning meeting - Azure DevOps #123");
-  assert.match(estimateUrl.searchParams.get("body"), /Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę XXX PLN/);
+  assert.match(estimateUrl.searchParams.get("body"), /Wykonanie niniejszej modyfikacji wyceniliśmy na kwotę 9\u00a0800 PLN/);
   assert.match(estimateUrl.searchParams.get("body"), /https:\/\/nav24\.atlassian\.net\/wiki\/spaces\/PRJ\/pages\/123/);
   assert.equal(harness.clipboardItems.length, 1);
   assert.equal(await harness.clipboardItems[0].data["text/plain"].text(), estimateUrl.searchParams.get("body"));
-  assert.match(await harness.clipboardItems[0].data["text/html"].text(), /<a href="https:\/\/nav24\.atlassian\.net/);
+  const estimateHtml = await harness.clipboardItems[0].data["text/html"].text();
+  assert.match(estimateHtml, /<b>9\u00a0800 PLN<\/b>/);
+  assert.match(estimateHtml, /<a href="https:\/\/nav24\.atlassian\.net/);
 
   planningButton.dispatch("click");
   assert.equal(
@@ -540,6 +548,27 @@ test("ADO actions generate the requested estimate, planning, and encoded Busines
     planningLinesUrl.searchParams.get("filter"),
     "'Job Planning Line'.'Job Task No.' IS '*123*'"
   );
+});
+
+test("estimate email keeps XXX when the ADO budget field is unavailable or invalid", async () => {
+  for (const budgetValue of [null, "", "not-an-amount"]) {
+    const budgetAmount = budgetValue === null ? null : new Element("input");
+    if (budgetAmount) {
+      budgetAmount.id = "__bolt-Budget-amount-input";
+      budgetAmount.value = budgetValue;
+    }
+    const harness = makeHarness({
+      hostname: "dev.azure.com",
+      pathname: "/org/project/_workitems/edit/123",
+      budgetAmount
+    });
+    harness.document.getElementById("n24-ado-quick-actions")
+      .querySelectorAll("button")[0].dispatch("click");
+    await new Promise(resolve => setImmediate(resolve));
+    const email = new URL(harness.openedUrls[0]);
+    assert.match(email.searchParams.get("body"), /kwotę XXX PLN/);
+    assert.match(await harness.clipboardItems[0].data["text/html"].text(), /<b>XXX PLN<\/b>/);
+  }
 });
 
 test("ADO actions reject routes without a numeric work item ID", () => {
