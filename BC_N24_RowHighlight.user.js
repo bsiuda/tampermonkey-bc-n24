@@ -6,10 +6,11 @@
 // @match        https://visualstudio.com/*
 // @match        https://*.visualstudio.com/*
 // @match        https://dev.azure.com/*
+// @match        https://*.atlassian.net/*
 // @match        https://nav24.atlassian.net/wiki/admin/guests
 // @match        https://admin.atlassian.com/o/093c4d98-9ef4-4ee0-a422-2f94a77b115f/users
 // @run-at       document-end
-// @version      1.5.8
+// @version      1.5.9
 // @downloadURL  https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @updateURL    https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @chatgptURL   https://chatgpt.com/share/6aa50138-faa8-83eb-8104-e1efb7d80301
@@ -1215,6 +1216,25 @@
     if (button.style.cssText !== style) button.style.cssText = style;
   }
 
+  function trimLeadingWhitespaceFromText(node) {
+    if (node.nodeType === 3) {
+      const trimmed = node.nodeValue.replace(/^\s+/, "");
+      if (trimmed !== node.nodeValue) node.nodeValue = trimmed;
+      return trimmed.length > 0;
+    }
+
+    for (const child of node.childNodes) {
+      if (trimLeadingWhitespaceFromText(child)) return true;
+    }
+    return false;
+  }
+
+  function applyJiraProjectCodeSpacingFix() {
+    if (!(location.hostname || "").endsWith(".atlassian.net")) return;
+
+    document.querySelectorAll(".customfield_10490").forEach(trimLeadingWhitespaceFromText);
+  }
+
   function isAzureDevOpsHost(hostname) {
     const host = (hostname || "").toLowerCase();
     return host === "dev.azure.com"
@@ -1722,6 +1742,7 @@
 
   function run() {
     applyAtlassianNavigationButton();
+    applyJiraProjectCodeSpacingFix();
     applyAdoQuickActions();
 
     const host = location.hostname || "";

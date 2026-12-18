@@ -90,6 +90,10 @@ Pop-Location
 
 ## Changelog
 
+### 1.5.9
+
+- w aplikacji Jira na `*.atlassian.net` usuwa nadmiarowe białe znaki przed kodem projektu.
+
 ### 1.5.8
 
 - przycisk `Wyślij wycenę` pobiera kwotę z pola `Budget amount` i formatuje separator tysięcy w mailu oraz schowku.

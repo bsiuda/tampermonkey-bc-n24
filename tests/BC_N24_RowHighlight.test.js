@@ -185,6 +185,7 @@ function makeHarness({
   postingField = null,
   budgetAmount = null,
   discussionEditor = null,
+  jiraProjectCodeCell = null,
   adoElements = []
 } = {}) {
   const body = new Element("body", bodyText);
@@ -217,6 +218,9 @@ function makeHarness({
         || (root.id === id ? root : null)).find(Boolean) || null;
     },
     querySelectorAll(selector) {
+      if (selector === ".customfield_10490") {
+        return jiraProjectCodeCell ? [jiraProjectCodeCell] : [];
+      }
       if (selector === ".message-dialog") return dialogs.map(item => item.dialog);
       if (selector === '[id^="column_header_"]') return headerElements;
       if (selector === '[controlname="PostingDate"]' && postingField) return [postingField];
@@ -387,6 +391,7 @@ test("userscript matching is limited to the supported HTTPS hosts and Atlassian 
     "https://visualstudio.com/*",
     "https://*.visualstudio.com/*",
     "https://dev.azure.com/*",
+    "https://*.atlassian.net/*",
     "https://nav24.atlassian.net/wiki/admin/guests",
     "https://admin.atlassian.com/o/093c4d98-9ef4-4ee0-a422-2f94a77b115f/users"
   ]);
@@ -399,6 +404,36 @@ test("userscript matching is limited to the supported HTTPS hosts and Atlassian 
   const hrnest = makeHarness({ hostname: "app.hrnest.io" });
   assert.equal(hrnest.document.treeWalkerCount, 1);
   assert.equal(hrnest.document.getElementById("n24-ado-quick-actions"), null);
+});
+
+test("Jira project code spacing fix only trims leading whitespace on Atlassian.net", () => {
+  const makeProjectCodeCell = () => ({
+    nodeType: 1,
+    childNodes: [
+      { nodeType: 3, nodeValue: "\u00a0\u00a0  " },
+      { nodeType: 3, nodeValue: "  SALU Pro  " }
+    ]
+  });
+  const jiraProjectCodeCell = makeProjectCodeCell();
+  makeHarness({ hostname: "nav24.atlassian.net", jiraProjectCodeCell });
+  assert.deepEqual(
+    jiraProjectCodeCell.childNodes.map(node => node.nodeValue),
+    ["", "SALU Pro  "]
+  );
+
+  const otherHostCell = makeProjectCodeCell();
+  makeHarness({ hostname: "jira.example.com", jiraProjectCodeCell: otherHostCell });
+  assert.deepEqual(
+    otherHostCell.childNodes.map(node => node.nodeValue),
+    ["\u00a0\u00a0  ", "  SALU Pro  "]
+  );
+
+  const adminHostCell = makeProjectCodeCell();
+  makeHarness({ hostname: "admin.atlassian.com", jiraProjectCodeCell: adminHostCell });
+  assert.deepEqual(
+    adminHostCell.childNodes.map(node => node.nodeValue),
+    ["\u00a0\u00a0  ", "  SALU Pro  "]
+  );
 });
 
 test("Azure DevOps quick actions are limited to exact supported domains", () => {
