@@ -436,6 +436,72 @@ test("Jira project code spacing fix only trims leading whitespace on Atlassian.n
   );
 });
 
+test("Jira quick actions use the issue key for emails and Business Central links", async () => {
+  const discussionEditor = new Element("div");
+  const harness = makeHarness({
+    hostname: "nav24.atlassian.net",
+    pathname: "/jira/servicedesk/projects/N24/queues/custom/201/N24-4734",
+    title: "N24-4734: Planning meeting",
+    discussionEditor
+  });
+  const panel = harness.document.getElementById("n24-jira-quick-actions");
+  assert.ok(panel);
+  assert.deepEqual(
+    panel.querySelectorAll("button").map(button => button.textContent),
+    ["Wyślij wycenę", "Wyślij ankietę planowania", "Pokaż Project Task w BC", "Otwórz JPL"]
+  );
+
+  const [estimateButton, planningButton, businessCentralButton, planningLinesButton] =
+    panel.querySelectorAll("button");
+  estimateButton.dispatch("click");
+  await new Promise(resolve => setImmediate(resolve));
+  const estimateUrl = new URL(harness.openedUrls[0]);
+  assert.equal(estimateUrl.origin, "https://outlook.office.com");
+  assert.equal(estimateUrl.searchParams.get("subject"), "Wycena do akceptacji: N24-4734 | Planning meeting");
+  assert.match(estimateUrl.searchParams.get("body"), /N24-4734 \| Planning meeting/);
+  assert.match(estimateUrl.searchParams.get("body"), /https:\/\/nav24\.atlassian\.net\/jira\/servicedesk\/projects\/N24\/queues\/custom\/201\/N24-4734/);
+  assert.match(await harness.clipboardItems[0].data["text/html"].text(), /N24-4734 \| Planning meeting/);
+  assert.equal(discussionEditor.textContent, "");
+
+  planningButton.dispatch("click");
+  const planningUrl = new URL(harness.openedUrls[1]);
+  assert.equal(planningUrl.searchParams.get("subject"), "N24-4734 | Planning meeting");
+
+  businessCentralButton.dispatch("click");
+  const businessCentralUrl = new URL(harness.openedUrls[2]);
+  assert.match(
+    businessCentralUrl.searchParams.get("filter"),
+    /Billable Issue ID N24' IS 'N24-4734'/
+  );
+
+  planningLinesButton.dispatch("click");
+  const planningLinesUrl = new URL(harness.openedUrls[3]);
+  assert.equal(
+    planningLinesUrl.searchParams.get("filter"),
+    "'Job Planning Line'.'Job Task No.' IS '*N24-4734*'"
+  );
+});
+
+test("Jira quick actions support standard issue URLs and remain hidden without a Jira key", () => {
+  const browse = makeHarness({
+    hostname: "nav24.atlassian.net",
+    pathname: "/browse/N24-4734"
+  });
+  assert.ok(browse.document.getElementById("n24-jira-quick-actions"));
+
+  const otherHost = makeHarness({
+    hostname: "nav24.atlassian.net.evil.test",
+    pathname: "/browse/N24-4734"
+  });
+  assert.equal(otherHost.document.getElementById("n24-jira-quick-actions"), null);
+
+  const noIssue = makeHarness({
+    hostname: "nav24.atlassian.net",
+    pathname: "/jira/servicedesk/projects/N24/queues/custom/201"
+  });
+  assert.equal(noIssue.document.getElementById("n24-jira-quick-actions"), null);
+});
+
 test("Azure DevOps quick actions are limited to exact supported domains", () => {
   for (const [hostname, expected] of [
     ["visualstudio.com", true],

@@ -10,7 +10,7 @@
 // @match        https://nav24.atlassian.net/wiki/admin/guests
 // @match        https://admin.atlassian.com/o/093c4d98-9ef4-4ee0-a422-2f94a77b115f/users
 // @run-at       document-end
-// @version      1.5.9
+// @version      1.6.0
 // @downloadURL  https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @updateURL    https://raw.githubusercontent.com/bsiuda/tampermonkey-bc-n24/main/BC_N24_RowHighlight.user.js
 // @chatgptURL   https://chatgpt.com/share/6aa50138-faa8-83eb-8104-e1efb7d80301
@@ -136,6 +136,7 @@
   const ATLASSIAN_USERS_HOST = "admin.atlassian.com";
   const ATLASSIAN_USERS_PATH = "/o/093c4d98-9ef4-4ee0-a422-2f94a77b115f/users";
   const ADO_QUICK_ACTIONS_ID = "n24-ado-quick-actions";
+  const JIRA_QUICK_ACTIONS_ID = "n24-jira-quick-actions";
   const ADO_WORK_ITEM_PATH = /\/_workitems\/edit\/(\d+)\/?$/i;
   const ADO_OUTLOOK_COMPOSE_URL = "https://outlook.office.com/mail/deeplink/compose";
   const ADO_BC_TASK_BASE_URL = "https://businesscentral.dynamics.com/1dc3db50-611a-4d1f-a628-3302743e8941/NAV24_PL/";
@@ -1252,6 +1253,30 @@
     };
   }
 
+  function getJiraIssue() {
+    const hostname = (location.hostname || "").toLowerCase();
+    if (!hostname.endsWith(".atlassian.net")) return null;
+
+    const pathMatch = (location.pathname || "").match(/(?:^|\/)([A-Z][A-Z0-9]*-\d+)\/?$/i);
+    const selectedIssue = new URLSearchParams(location.search || "").get("selectedIssue");
+    const key = (pathMatch?.[1] || selectedIssue || "").toUpperCase();
+    if (!/^[A-Z][A-Z0-9]*-\d+$/.test(key)) return null;
+
+    return {
+      key,
+      title: getJiraIssueTitle(key),
+      url: location.href
+    };
+  }
+
+  function getJiraIssueTitle(key) {
+    const title = (document.title || "")
+      .replace(new RegExp(`^\\s*${escapeRegExp(key)}\\s*[:|\\-–]\\s*`, "i"), "")
+      .replace(/\s+-\s+(?:Jira|Atlassian).*$/i, "")
+      .trim();
+    return title && !/^(?:Jira Service Management|Atlassian)$/i.test(title) ? title : key;
+  }
+
   function getAdoWorkItemTitle() {
     const match = (document.title || "").match(/\d+:\s*(.+)$/);
     return match ? match[1].trim() : (document.title || "").trim();
@@ -1740,10 +1765,153 @@
     }
   }
 
+  function setJiraActionStatus(message, status = "") {
+    const statusElement = document.getElementById(`${JIRA_QUICK_ACTIONS_ID}-status`);
+    if (!statusElement) return;
+    statusElement.textContent = message;
+    statusElement.style.display = message ? "block" : "none";
+    if (status) statusElement.setAttribute("data-status", status);
+  }
+
+  function makeJiraEstimateEmail(issue) {
+    const title = issue.title || issue.key;
+    const subject = `Wycena do akceptacji: ${issue.key} | ${title}`;
+    const body = [
+      "Dzień dobry,",
+      "",
+      "przesyłam zgłoszenie do wyceny:",
+      "",
+      `${issue.key} | ${title}`,
+      issue.url,
+      ""
+    ].join("\n");
+    const escapeHtml = value => value.replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+    const html = `<p>Dzień dobry,</p><p>przesyłam zgłoszenie do wyceny:</p><p><a href="${escapeHtml(issue.url)}">${escapeHtml(issue.key)} | ${escapeHtml(title)}</a></p>`;
+    return { subject, body, html };
+  }
+
+  function applyJiraQuickActions() {
+    const issue = getJiraIssue();
+    let panel = document.getElementById(JIRA_QUICK_ACTIONS_ID);
+    if (!issue) {
+      panel?.remove();
+      return;
+    }
+
+    if (!panel && document.body) {
+      panel = document.createElement("div");
+      panel.id = JIRA_QUICK_ACTIONS_ID;
+      panel.style.cssText = [
+        "position:fixed",
+        "left:50%",
+        "bottom:24px",
+        "transform:translateX(-50%)",
+        "z-index:2147483647",
+        "display:flex",
+        "flex-direction:row",
+        "align-items:center",
+        "justify-content:center",
+        "flex-wrap:wrap",
+        "gap:8px",
+        "width:max-content",
+        "max-width:calc(100vw - 32px)",
+        "font:600 14px/1.2 'Segoe UI',sans-serif"
+      ].join(";");
+      const makeButton = (id, label, onClick, background = "#0078d4") => {
+        const button = document.createElement("button");
+        button.id = id;
+        button.type = "button";
+        button.textContent = label;
+        button.style.cssText = [
+          "padding:11px 16px",
+          "border:0",
+          "border-radius:6px",
+          `background:${background}`,
+          "color:#fff",
+          "font:inherit",
+          "cursor:pointer",
+          "box-shadow:0 2px 8px rgba(0,0,0,.3)",
+          "white-space:normal"
+        ].join(";");
+        button.addEventListener("click", onClick);
+        panel.appendChild(button);
+      };
+
+      makeButton(`${JIRA_QUICK_ACTIONS_ID}-estimate`, "Wyślij wycenę", async event => {
+        event.preventDefault();
+        const currentIssue = getJiraIssue();
+        if (!currentIssue) {
+          setJiraActionStatus("Nie znaleziono klucza zgłoszenia Jira.");
+          return;
+        }
+        const estimate = makeJiraEstimateEmail(currentIssue);
+        window.open(makeOutlookComposeUrl(estimate.subject, estimate.body), "_blank", "noopener,noreferrer");
+        try {
+          await copyEstimateToClipboard(estimate);
+          setJiraActionStatus("Email gotowy; treść z klikalnym linkiem skopiowano do schowka.", "success");
+        } catch (error) {
+          setJiraActionStatus(
+            `${error.message} Treść wiadomości jest dostępna w otwartym Outlooku.`,
+            "warning"
+          );
+        }
+      });
+      makeButton(`${JIRA_QUICK_ACTIONS_ID}-planning`, "Wyślij ankietę planowania", event => {
+        event.preventDefault();
+        const currentIssue = getJiraIssue();
+        if (!currentIssue) {
+          setJiraActionStatus("Nie znaleziono klucza zgłoszenia Jira.");
+          return;
+        }
+        const subject = `${currentIssue.key} | ${currentIssue.title}`;
+        const body = "Dzień dobry,\n\nchciałbym prosić o spotkanie dot. zagadnienia z tytułu maila. Uprzejmie proszę o wybór (zagłosowanie) pasujących Państwu terminów w ankiecie planowania poniżej.";
+        const url = makeOutlookComposeUrl(subject, body);
+        const popup = window.open(url, "_blank");
+        if (!popup) location.href = url;
+        setJiraActionStatus("Ankieta planowania została przygotowana.", "success");
+      });
+      makeButton(`${JIRA_QUICK_ACTIONS_ID}-business-central`, "Pokaż Project Task w BC", event => {
+        event.preventDefault();
+        const currentIssue = getJiraIssue();
+        if (!currentIssue) {
+          setJiraActionStatus("Nie znaleziono klucza zgłoszenia Jira.");
+          return;
+        }
+        window.open(makeBusinessCentralTaskUrl(currentIssue.key), "_blank", "noopener,noreferrer");
+        setJiraActionStatus("");
+      }, "#008272");
+      makeButton(`${JIRA_QUICK_ACTIONS_ID}-planning-lines`, "Otwórz JPL", event => {
+        event.preventDefault();
+        const currentIssue = getJiraIssue();
+        if (!currentIssue) {
+          setJiraActionStatus("Nie znaleziono klucza zgłoszenia Jira.");
+          return;
+        }
+        window.open(makeBusinessCentralPlanningLineUrl(currentIssue.key), "_blank", "noopener,noreferrer");
+        setJiraActionStatus("");
+      }, "#00a69c");
+
+      const status = document.createElement("div");
+      status.id = `${JIRA_QUICK_ACTIONS_ID}-status`;
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.style.cssText = "display:none;flex-basis:100%;box-sizing:border-box;max-width:100%;padding:8px 12px;border-radius:4px;background:#fff;color:#222;font:12px/1.4 'Segoe UI',sans-serif;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)";
+      panel.appendChild(status);
+      document.body.appendChild(panel);
+    }
+  }
+
   function run() {
     applyAtlassianNavigationButton();
     applyJiraProjectCodeSpacingFix();
     applyAdoQuickActions();
+    applyJiraQuickActions();
 
     const host = location.hostname || "";
     const isBC     = host === "businesscentral.dynamics.com";
